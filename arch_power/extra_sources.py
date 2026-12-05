@@ -13,7 +13,7 @@ from .db import now
 from .network import CollectionError
 from .upstream import Contributor,UpstreamResult
 
-ROLES={'upstream_author','upstream_maintainer','upstream_contributor'}
+ROLES={'upstream_author','upstream_maintainer','upstream_contributor','project_founder','core_maintainer','repository_owner'}
 
 
 class ManualCollector:

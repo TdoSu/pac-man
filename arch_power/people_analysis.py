@@ -13,7 +13,10 @@ from .scoring import METRICS
 STRATEGIES=('equal','commits','recent','maintainer')
 ROLE_LABELS={'packager':'Arch Packager','arch_maintainer':'Arch Package Maintainer',
              'packaging_contributor':'Arch Packaging Contributor','upstream_author':'Upstream Author',
-             'upstream_maintainer':'Upstream Maintainer','upstream_contributor':'Upstream Contributor'}
+             'upstream_maintainer':'Upstream Maintainer','upstream_contributor':'Upstream Contributor',
+             'project_founder':'Project Founder','core_maintainer':'Core Maintainer','repository_owner':'Repository Owner',
+             'project_leadership':'Project Leadership','project_collective':'Project Collective',
+             'organization_contributor':'Organization Contributor','package_residual':'Package Residual','unknown':'Unknown'}
 
 
 def zero():return dict.fromkeys(METRICS,0.0)
@@ -26,7 +29,7 @@ def add(target,source,share=1):
 def distribution(roster,complete,strategy='commits',unknown_commits=0,unknown_people=0,period=None,window=None,maintainers_complete=False):
     """Missing/truncated statistics never give a few known people the entire pool."""
     if strategy=='maintainer':
-        eligible={p:r for p,r in roster.items() if 'upstream_maintainer' in r.get('roles',[])}
+        eligible={p:r for p,r in roster.items() if {'upstream_maintainer','core_maintainer'} & set(r.get('roles',[]))}
         if not maintainers_complete or not eligible:return {},1.0
         return {p:1/len(eligible) for p in eligible},0.0
     if not complete or not roster:return {},1.0
@@ -109,8 +112,10 @@ def build_people_analysis(db,snapshot,packages,deps,scores,config,allocation='co
             for key in ('commits','recent_commits'):
                 value=meta.get(key)
                 entry[key]=(entry[key]+value) if entry[key] is not None and value is not None else None
-        elif entry['roles']==[row['role']]:
-            entry['commits']=meta.get('commits');entry['recent_commits']=meta.get('recent_commits')
+    for roster in project_rosters.values():
+        for entry in roster.values():
+            if 'upstream_contributor' not in entry['roles']:
+                entry['commits']=None;entry['recent_commits']=None
     collections={r['project_id']:{**dict(r),'metadata':json.loads(r['metadata_json'])} for r in db.execute('SELECT * FROM upstream_collections')}
 
     def make_row(pid,vector,names,project_ids,role,details,commits=None):
@@ -233,6 +238,20 @@ def build_people_analysis(db,snapshot,packages,deps,scores,config,allocation='co
         uncollected_projects=sum(pid not in collections for pid in projects),recognized_people=len(roster_people),
         requests=source_stats,excluded_bots=db.execute('SELECT COUNT(*) FROM excluded_accounts').fetchone()[0],
         important_unknown=sorted([r for r in project_rows if r['completeness']!='complete'],key=lambda r:-sum(r['metric_mass'].values()))[:20])
+    def impact_for(names):
+        affected=set()
+        for name in names:affected.update(reach.get(name,set()))
+        affected-=set(names)
+        return dict(direct=len(names),indirect=len(affected),coverage=len(set(names)|affected)/len(graph) if graph else 0,
+                    explanation='关联包与反向可达包按集合去重；影响估算不代表移除个人、组织或软件包的实际结果。')
+    from .attribution import build_layered_analysis
+    layered=build_layered_analysis(db,snapshot,package_vectors,projects,linked,project_weights,collections,
+                                   boards,project_rows,config,make_row,impact_for,window)
+    boards.update(layered.pop('boards'))
+    coverage.update(package_data_coverage=len(scores)/len(packages) if packages else None,
+                    identified_projects=layered['identified_projects'],
+                    identified_project_packages=layered['identified_project_packages'],
+                    upstream_project_identification_coverage=layered['identified_project_packages']/len(scores) if scores else None)
     from .avatars import avatar_payload
-    return dict(avatars=avatar_payload(db),boards=boards,coverage=coverage,default_allocation=allocation,window=window,role_labels=ROLE_LABELS,
+    return dict(layered=layered,avatars=avatar_payload(db),boards=boards,coverage=coverage,default_allocation=allocation,window=window,role_labels=ROLE_LABELS,
                 analyzed_at=now(),identity_policy='stable IDs / explicit mailmap/manual maps only; original aliases retained')

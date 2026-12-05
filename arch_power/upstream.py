@@ -141,7 +141,10 @@ def discover_projects(db,packages,snapshot_id,config=None):
     mappings=config.get('projects',{})
     source_id=config.get('_source_id')
     packaging={r['pkgbase']:json.loads(r['metadata_json']) for r in db.execute('SELECT * FROM packaging_records WHERE snapshot_id=?',(snapshot_id,))}
-    old_manual={r['package_name']:json.loads(r['metadata_json']).get('manual',{}) for r in db.execute('SELECT pp.package_name,p.metadata_json FROM package_projects pp JOIN projects p ON p.id=pp.project_id WHERE pp.snapshot_id=?',(snapshot_id,))}
+    old_links=list(db.execute('SELECT pp.package_name,pp.source_id,p.metadata_json FROM package_projects pp JOIN projects p ON p.id=pp.project_id WHERE pp.snapshot_id=?',(snapshot_id,)))
+    old_manual={r['package_name']:json.loads(r['metadata_json']).get('manual',{}) for r in old_links}
+    old_sources={r['package_name']:r['source_id'] for r in old_links}
+    pending_entities={}
     with db:
         db.execute('DELETE FROM package_projects WHERE snapshot_id=?',(snapshot_id,))
         db.execute('DELETE FROM project_discovery WHERE snapshot_id=?',(snapshot_id,))
@@ -149,7 +152,10 @@ def discover_projects(db,packages,snapshot_id,config=None):
             if p.origin!='official_match':
                 continue
             remote=db.execute('SELECT * FROM remote_packages WHERE snapshot_id=? AND package_name=?',(snapshot_id,p.name)).fetchone()
-            manual=mappings.get(p.name) or mappings.get(p.base) or mappings.get(p.url) or (old_manual.get(p.name,{}) if '_path' not in config else {})
+            supplied=next((mappings[key] for key in (p.name,p.base,p.url) if key in mappings),None)
+            if supplied is not None and not isinstance(supplied,dict):raise ValueError('project mapping must be an object')
+            manual={**old_manual.get(p.name,{}),**(supplied or {})}
+            manual_source=source_id if supplied is not None else old_sources.get(p.name)
             observed_url=p.url or (json.loads(remote['metadata_json']).get('url','') if remote else '')
             homepage=normalize_url(manual.get('homepage') or observed_url)
             repository=manual.get('repository')
@@ -163,11 +169,11 @@ def discover_projects(db,packages,snapshot_id,config=None):
             found=identify(repository or '')
             repository=(found[1] if found else normalize_url(repository)) if repository else None
             platform=found[0] if found else 'git' if repository else None
-            canonical=repository or manual.get('project_key') or 'urn:arch-pkgbase:'+(p.base or p.name)
+            canonical=repository or manual.get('project_key') or ('urn:upstream-project:'+str(manual['project_identity'].get('key','')) if manual.get('project_identity') else 'urn:arch-pkgbase:'+(p.base or p.name))
             alias=db.execute('SELECT project_id FROM project_aliases WHERE alias_url=?',(canonical,)).fetchone()
             metadata=dict(platform=platform,repository_url=repository,homepage=homepage,discovery=origin,
                           display_name=manual.get('name') or (repository.rstrip('/').split('/')[-1] if repository else p.base or p.name),
-                          repository_kind=manual.get('repository_kind','declared_repository' if repository else 'homepage_only'),
+                          repository_kind=manual.get('repository_kind','declared_repository' if repository else 'homepage_only'),manual_source_id=manual_source,
                           allow_fork=manual.get('allow_fork',False),manual=manual,
                           reason='' if repository else 'No verified source repository; homepage retained as project only')
             if alias:
@@ -180,9 +186,18 @@ def discover_projects(db,packages,snapshot_id,config=None):
                 db.execute('INSERT OR IGNORE INTO projects(canonical_url,metadata_json) VALUES(?,?)',(canonical,json.dumps(metadata)))
                 project_id=db.execute('SELECT id FROM projects WHERE canonical_url=?',(canonical,)).fetchone()[0]
                 db.execute('UPDATE projects SET metadata_json=? WHERE id=?',(json.dumps(metadata),project_id))
-            db.execute('INSERT OR IGNORE INTO package_projects VALUES(?,?,?,?)',(snapshot_id,p.name,project_id,source_id if manual else remote['source_id'] if remote else None))
+            db.execute('INSERT OR IGNORE INTO package_projects VALUES(?,?,?,?)',(snapshot_id,p.name,project_id,manual_source if manual else remote['source_id'] if remote else None))
             db.execute('INSERT INTO project_discovery VALUES(?,?,?,?,?,?)',(snapshot_id,p.name,project_id,
                 'repository_identified' if repository else 'homepage_only',metadata['reason'],json.dumps(metadata)))
+            if source_id and supplied is not None and ('organizations' in supplied or 'project_identity' in supplied):
+                prior=pending_entities.get(project_id)
+                if prior is not None and prior!=manual:raise ValueError('conflicting entity mappings for the same project')
+                pending_entities[project_id]=manual
+        from .entities import apply_project_entities
+        for project_id,manual in pending_entities.items():
+            apply_project_entities(db,project_id,manual,source_id,validate_only=True)
+        for project_id,manual in pending_entities.items():
+            apply_project_entities(db,project_id,manual,source_id)
     return db.execute('SELECT DISTINCT p.* FROM projects p JOIN package_projects pp ON pp.project_id=p.id WHERE pp.snapshot_id=?',
                       (snapshot_id,)).fetchall()
 
@@ -199,7 +214,9 @@ def save_result(db,project_id,result):
             for role in result.metadata.get('overlay_roles',[]):
                 db.execute('DELETE FROM person_projects WHERE project_id=? AND role=?',(project_id,role))
         else:
-            db.execute('DELETE FROM person_projects WHERE project_id=?',(project_id,))
+            replacement_roles={item.role for item in result.contributors}|{'upstream_contributor'}
+            for replacement_role in replacement_roles:
+                db.execute('DELETE FROM person_projects WHERE project_id=? AND role=?',(project_id,replacement_role))
         unknown_commits=0;unknown_people=0;known=[];bots=0
         for item in result.contributors:
             if item.is_bot:
@@ -233,6 +250,10 @@ def save_result(db,project_id,result):
         metadata=dict(result.metadata,unknown_commits=unknown_commits,unknown_people=unknown_people,excluded_bots=bots,
                       identities=len(merged),canonical_url=result.canonical_url,complete=result.complete)
         complete=result.complete
+        if previous and not overlay and not any(item.role in ('upstream_maintainer','core_maintainer') for item in result.contributors):
+            old=json.loads(previous['metadata_json'])
+            for key in ('maintainers_complete','manual_role_evidence'):
+                if key in old:metadata[key]=old[key]
         if overlay and previous:
             old=json.loads(previous['metadata_json'])
             old.update(maintainers_complete=result.metadata.get('maintainers_complete',old.get('maintainers_complete',False)),
@@ -269,7 +290,7 @@ def collect_upstream(db,packages,snapshot_id,client,max_projects=10,max_pages=3,
             continue
         if urlsplit(url).hostname in stopped_hosts:
             continue
-        meta['manual_source_id']=(config or {}).get('_source_id')
+        meta['manual_source_id']=meta.get('manual_source_id') or (config or {}).get('_source_id')
         meta['_window']=(config or {}).get('_window')
         meta['deep_git_enabled']=bool((config or {}).get('_deep_git')) and bool(project_url)
         platform=meta.get('platform')

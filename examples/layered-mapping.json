@@ -1,0 +1,38 @@
+{
+  "_description": "Fictional structure example only; not local inventory or real contribution evidence. Replace every placeholder and verify evidence before using.",
+  "projects": {
+    "fictional-library": {
+      "project_identity": {
+        "key": "example.invalid/fictional-library",
+        "name": "Fictional Library",
+        "evidence_url": "https://example.invalid/fictional-library/about",
+        "basis": "Replace this with verified public project identity evidence."
+      },
+      "organizations": [
+        {
+          "id": "example.invalid/fictional-foundation",
+          "name": "Fictional Foundation",
+          "homepage": "https://example.invalid/foundation",
+          "roles": ["sponsor"],
+          "source": "https://example.invalid/fictional-library/sponsors",
+          "basis": "Sponsorship is a relationship only; it does not assign contribution weight."
+        },
+        {
+          "id": "example.invalid/fictional-lab",
+          "name": "Fictional Lab",
+          "roles": ["code_contributor"],
+          "source": "https://example.invalid/fictional-library/contributions",
+          "basis": "Replace this with explicit organizational contribution evidence.",
+          "allocation": {
+            "project_share": 0.2,
+            "contribution_key": "fictional-disjoint-work-record",
+            "non_overlapping": true,
+            "evidence_url": "https://example.invalid/fictional-library/allocation",
+            "basis": "Fictional fraction used only to demonstrate the format, never a real attribution.",
+            "strategies": ["commits", "equal"]
+          }
+        }
+      ]
+    }
+  }
+}

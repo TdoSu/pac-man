@@ -2,7 +2,7 @@
 
 运行于 Arch Linux 的个人软件生态分析工具。复用本地包依赖图和软件包重要性，将权重映射到项目与人物，回答 **Who are the people behind my Arch Linux installation?**
 
-当前为第二版：真实人物排行榜已经接入。Python 标准库负责采集/分析，SQLite 保存原始响应、身份、关系和历史分析；原生 HTML/CSS/JavaScript 输出离线报告。运行时没有第三方 Python 或前端依赖，无需 root，不安装、删除或升级系统包，不执行远程 PKGBUILD。
+当前支持分层贡献归属：Package → Project → Person / Collective / Organization，并保留各层的未细分余量。Python 标准库负责采集/分析，SQLite 保存原始响应、身份、关系和历史分析；原生 HTML/CSS/JavaScript 输出离线报告。运行时没有第三方 Python 或前端依赖，无需 root，不安装、删除或升级系统包，不执行远程 PKGBUILD。
 
 ## 快速使用
 
@@ -17,7 +17,7 @@ python -m arch_power report
 xdg-open reports/index.html
 ```
 
-`reports/index.html` 默认展示真实上游开发者榜；没有上游记录时选择 Arch 维护者榜。页面保持简洁：两项统计、四个滑块、角色/算法选择、搜索、排序、过滤和分页。点击人物可打开影响范围详情，展开身份、项目、贡献分配、依赖路径和来源。点击“数据覆盖率”查看未知权重和优先补充项目。
+`reports/index.html` 默认展示分层混合主体榜；原有个人、Arch 维护者、打包者、上游项目候选榜都可独立切换。页面保持简洁：两项统计、四个滑块、角色/算法选择、搜索、排序、过滤和分页。点击人物可打开影响范围详情，展开身份、项目、贡献分配、依赖路径和来源。点击“数据覆盖率”查看未知权重和优先补充项目。
 
 ```bash
 # 保留第一版软件包榜，也可在页面下拉框中切换。
@@ -198,6 +198,48 @@ python -m arch_power analyze --allocation recent --since 2025-12-05 --until 2026
 
 API 时间过滤和作者日期可能不同；报告记录实际范围和统计方法。全历史 API 不会凭空产生 recent count。所有日期缺失时显示 unknown。
 
+## 分层贡献归属
+
+原个人榜中的 `unknown_metrics` 表示“该角色/策略下尚未分配”，不能直接当作系统全局 Unknown。新模型保留原有个人份额，并把剩余指标质量放在可确认的最高层级：
+
+| 类型/边界 | 混合榜计入的内容 |
+| --- | --- |
+| Person | 原有可靠的个人分配份额 |
+| Organization | 有明确证据、合理比例且不与个人重复的组织份额 |
+| Collective / Project Residual | 已识别项目尚未细分到个人或组织的余量 |
+| Package Residual | 上游项目仍无法确认的具体软件包权重 |
+| Unknown | 无法锚定到任何已知层级的权重；不能拿它代替前述余量 |
+
+数据库中的贡献主体类型为 Person、Collective、Organization、Unknown。Package Residual 是已知软件包的边界记录，不是新造的开发者主体。当前输入的每份有效评分都锚定一个已知软件包，因此真正 Unknown 可以为零；这**不表示个人贡献采集完整**。未纳入评分的软件包另计软件包数据覆盖率，不进入权重分母。
+
+项目身份以已声明的源码仓库、带证据的显式项目映射或项目级公开贡献来源确认。只有 pkgbase/主页的占位项目不自动升级为已识别项目，也不因为缺少 GitHub/GitLab 支持就否定明确的独立项目身份。`project_identity` 可独立于源码托管平台提供名称、稳定 key、依据和来源 URL。
+
+每个已识别项目、每个分配策略、每项基础指标都验证：
+
+```text
+Project Weight = Person Weight + Organization Weight + Project Residual
+System Weight = Person + Organization + Project Residual + Package Residual + Unknown
+```
+
+混合榜仅使用互斥账本：个人/组织份额只出现一次，项目集体只出现余量。Project Leaderboard 和 Project Leadership Leaderboard 是独立视角，允许展示完整项目重要性，但它们不输入混合账本，不能与混合榜相加。领导者榜只使用明确的创始人、维护者或核心维护者角色；作者不自动等于创始人，仓库 owner、普通代码贡献者和资助者不自动成为领导者。
+
+组织份额没有默认推断规则。手动证据须有稳定组织 ID、明确 `code_contributor` 角色、来源 URL、分配依据、唯一贡献记录 key 和 `non_overlapping=true` 声明。资助、雇佣、基金会、所有者关系可单独记录，但不会自动产生贡献份额。声明的 `project_share` 是项目总量的绝对比例，**只能从已有个人分配后的余量中扣除**。如果同一范围的组织声明合计超过余量，则全部保留为未应用声明并给出诊断，不采用先到先得，也不从个人份额偷偷扣减。时间窗不匹配的声明不应用。
+
+配置结构见 `examples/layered-mapping.json`；其中名称、URL、份额均为明确标注的虚构格式示例，不能直接当作真实证据。将映射键改为实际包名/pkgbase、补充可核验依据后，通过现有配置入口导入即可离线应用：
+
+```bash
+python -m arch_power collect upstream --discover-only --config mapping.json
+python -m arch_power analyze
+python -m arch_power report --view mixed
+python -m arch_power report --view project_leaderboard --output reports/projects.html
+```
+
+`organizations: []` 显式停用该项目先前的组织关系和分配声明；历史证据及已生成的分析结果保留。个人角色输入增加 `project_founder`、`core_maintainer` 和 `repository_owner`，无需变更现有采集器接口。
+
+项目详情按需展开 Packages、Maintainers / Leadership、Contributors、Organizations、Unattributed Residual 和分配证据；个人详情可以进入相关项目。覆盖率单列软件包数据、项目识别、个人权重、组织权重、项目余量、软件包余量和真正 Unknown。界面修改指标权重时，它们与榜单同时更新，不把集体归属视为个人采集成功。
+
+分析结果包含旧个人模型与新分层模型的比较，并分别验证每个个人的份额及项目总量。真实本机比较文件只留在已忽略的 `reports/`，不写入 README、示例或提交记录。旧分析可以继续打开；要查看新增分层视图需生成新分析，不覆写历史评分。
+
 ## 第一版本地图规则
 
 - 本地 desc 是安装版本和依赖事实来源，同步数据库绝不覆写本地版本。
@@ -210,7 +252,7 @@ API 时间过滤和作者日期可能不同；报告记录实际范围和统计�
 
 ## 数据库与模块
 
-所有扩展都是新增表，保留第一版快照。`schema_version` 记录 1、2；历史分析绑定原快照、评分参数和冻结的人物结果，后续采集/身份修正不会重写它们。
+所有扩展都是新增表，保留第一版快照。`schema_version` 记录 1、2、3；历史分析绑定原快照、评分参数和冻结的人物结果，后续采集/身份修正不会重写它们。
 
 | 模块 | 职责 |
 | --- | --- |
@@ -220,10 +262,11 @@ API 时间过滤和作者日期可能不同；报告记录实际范围和统计�
 | arch_collector | 当前 Arch 元数据、静态 PKGBUILD、打包贡献者 |
 | upstream / extra_sources | 规范项目识别、统一接口、API/文件/手动/Git 来源 |
 | identity / people_store | 稳定身份、可撤销映射、来源关系 |
-| people_analysis | 项目池、四种分配、Unknown 守恒、人物依赖影响 |
+| people_analysis | 原有个人/角色榜、项目池、人物依赖影响 |
+| entities / attribution | 主体类型与角色证据、非重叠组织声明、分层守恒账本 |
 | report / web/report.html | 安全序列化、原生离线页面与详情 |
 
-原有 `packages/package_dependencies/snapshots/data_sources/collection_status/analysis_runs/package_metrics` 保留。扩展/启用 `projects/people/person_aliases/package_projects/person_packages/person_projects`；新增 `contributions`、`remote_packages`、`packaging_records`、`upstream_collections`、`http_cache`、`raw_documents`、`network_requests`、`project_attempts`、`project_discovery`、`project_aliases`、`identity_mappings`、`excluded_accounts`、`contributor_analyses`、`avatar_candidates`、`person_avatars`。
+原有 `packages/package_dependencies/snapshots/data_sources/collection_status/analysis_runs/package_metrics` 保留。扩展/启用 `projects/people/person_aliases/package_projects/person_packages/person_projects`；新增 `contributions`、`remote_packages`、`packaging_records`、`upstream_collections`、`http_cache`、`raw_documents`、`network_requests`、`project_attempts`、`project_discovery`、`project_aliases`、`identity_mappings`、`excluded_accounts`、`contributor_analyses`、`avatar_candidates`、`person_avatars`。分层扩展新增 `contribution_entities`、`entity_projects`、`organization_allocations` 和 `entity_allocations`，不重建旧表。
 
 HTTP 原文按 source ID 保留，当前页缓存和历史原文分开；人物统计记录范围、首次/最近贡献、采集时间和完整度。Token 不存入这些表。HTML 对重复证据使用可还原的 JSON 引用结构以减少文件体积；没有网络或第三方库。
 
@@ -234,7 +277,7 @@ python -m unittest discover -s tests -v
 python examples/make_fixture_report.py
 ```
 
-目前 36 项测试覆盖第一版回归、API 分页、缓存/中断恢复、项目去重、身份撤销/循环拒绝、mailmap、split 包权重守恒、四种贡献分配、Unknown 份额、作者角色补充、通用 Git、时间窗、Token 主机边界、头像缓存/格式拒绝及 HTML 注入。前端另有可选 jsdom 冒烟测试 `tests/report_ui.cjs`（开发环境依赖，不影响运行时）。实际使用环境已有 Qt WebEngine 检查桌面、390px 手机、角色切换、原生详情、Esc/焦点恢复和覆盖率。
+目前 47 项测试覆盖第一版回归、API 分页、缓存/中断恢复、项目去重、身份撤销/循环拒绝、mailmap、split 包权重守恒、四种贡献分配、Unknown 份额、作者角色补充、通用 Git、时间窗、Token 主机边界、头像缓存/格式拒绝及 HTML 注入。前端另有可选 jsdom 冒烟测试 `tests/report_ui.cjs`（开发环境依赖，不影响运行时）。实际使用环境已有 Qt WebEngine 检查桌面、390px 手机、角色切换、原生详情、Esc/焦点恢复和覆盖率。
 
 数据覆盖率取决于运行者实际采集的项目与来源，应以本地报告中的数量覆盖率和权重覆盖率为准。只知道部分贡献者时，不能据此声称已找出整套系统中最重要的开发者；未能可靠分配的权重始终保留 Unknown。
 

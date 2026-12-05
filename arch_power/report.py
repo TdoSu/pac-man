@@ -33,9 +33,11 @@ def render(output, snapshot, packages, dependencies, analysis, failures=(),view=
                 provenance=f"快照 #{snapshot['id']} · {snapshot['collected_at']} · 官方缓存元数据匹配 {summary['included']} 个 / 来源未确认 {summary['excluded']} 个 · 依赖边 {summary['edges']} 条 · 未解析 {summary['unresolved']} 条 · 多 provider {summary['ambiguous']} 条。指标按 raw/max 归一化，权重除以权重总和；全零时得分为 0。界面“直接依赖”指直接反向依赖，“间接依赖”包含全部反向可达包。PageRank 的个性化参数固定为 CLI 本次分析配置。官方缓存匹配依赖本地缓存可信，不是密码学来源证明。")
     people=analysis.get('people_analysis')
     if people:
+        if view and view!='packages' and view not in people['boards']:
+            raise ValueError('historical analysis lacks this view; run analyze to create a new layered analysis')
         data['people_analysis']=people
         data['people']=people['coverage']['recognized_people']
-        data['default_view']=view or ('upstream_contributor' if people['boards']['upstream_contributor'][people['default_allocation']]['rows'] else 'arch_maintainer')
+        data['default_view']=view or ('mixed' if 'mixed' in people['boards'] else 'upstream_contributor' if people['boards']['upstream_contributor'][people['default_allocation']]['rows'] else 'arch_maintainer')
         data['provenance']='真实采集数据；当前远程人物信息与本地已安装版本分开保存。人物榜分数表示本榜体系内的系统权重占比；各角色榜不能相加。commit 数量只是分配代理，不代表真实贡献价值。'+data['provenance']
     return write_report(output, data)
 

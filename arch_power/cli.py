@@ -104,7 +104,7 @@ def parser():
     report.add_argument("--analysis", type=int)
     report.add_argument("--output", type=Path, default=None)
     report.add_argument("--demo", action="store_true", help="generate the explicitly fictional contributor UI without reading local data")
-    report.add_argument("--view",choices=("upstream_contributor","upstream_maintainer","arch_maintainer","packager","packaging_contributor","projects","packages"))
+    report.add_argument("--view",choices=("upstream_contributor","upstream_maintainer","arch_maintainer","packager","packaging_contributor","projects","packages","mixed","organizations","project_leadership","project_leaderboard"))
     status = commands.add_parser("status")
     for leaf in (local, arch, upstream, avatars, identity, analysis, report, status):
         leaf.add_argument("--db", default=argparse.SUPPRESS, help="SQLite file")
@@ -152,7 +152,10 @@ def main(argv=None):
             if args.allocation=='recent' and not window:raise ValueError('recent allocation requires --since and --until matching collected history')
             config.update(allocation=args.allocation,window=window)
             people=build_people_analysis(db,snapshot,packages,deps,scores,config,args.allocation,window)
-            summary.update(people_coverage=people['coverage']['arch_maintainer_packages']/summary['included'] if summary['included'] else 0,
+            summary['layered_coverage']=people['layered']['strategies'][args.allocation]['fractions']
+            summary.update(people_coverage=summary['layered_coverage']['person'],
+                           person_weight_coverage=summary['layered_coverage']['person'],
+                           arch_maintainer_package_coverage=people['coverage']['arch_maintainer_packages']/summary['included'] if summary['included'] else None,
                            project_count=people['coverage']['projects'],recognized_people=people['coverage']['recognized_people'])
             aid = storage.save_analysis(db, snapshot["id"], config, summary, scores,people)
             emit(dict(analysis_id=aid, snapshot_id=snapshot["id"], **summary))

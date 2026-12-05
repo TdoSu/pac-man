@@ -50,6 +50,9 @@ def save_analysis(db, sid, config, summary, scores, people_analysis=None):
                        [(aid, n, row["score"], json.dumps(row)) for n, row in scores.items()])
         if people_analysis is not None:
             db.execute("INSERT INTO contributor_analyses VALUES(?,?)",(aid,json.dumps(people_analysis)))
+            db.executemany('INSERT INTO entity_allocations(analysis_id,strategy,category,entity_id,project_id,package_name,share,metrics_json,evidence_json) VALUES(?,?,?,?,?,?,?,?,?)',
+                [(aid,row['strategy'],row['category'],row['entity_id'],row['project_id'],row['package_name'],row['share'],json.dumps(row['metrics']),json.dumps(row['evidence']))
+                 for row in people_analysis.get('layered',{}).get('ledger',[])])
     return aid
 
 
