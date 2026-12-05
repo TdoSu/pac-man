@@ -1,0 +1,28 @@
+# Python/build output
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+
+# Local inventory, database, HTTP/avatar caches, and generated reports
+/data/
+/reports/
+/cache/
+/exports/
+/snapshots/
+/.cache/
+*.sqlite*
+*.db
+*.db-*
+*.log
+/*.html
+
+# Local credentials and identity/usage mappings
+.env
+.env.*
+!.env.example
+*.local.json
+*.private.json
+/mapping.json
+/usage.json

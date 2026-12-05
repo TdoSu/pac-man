@@ -1,0 +1,19 @@
+{
+  "projects": {
+    "libxcrypt": {
+      "repository": "https://github.com/besser82/libxcrypt",
+      "repository_kind": "official_source",
+      "roster_source": "https://raw.githubusercontent.com/besser82/libxcrypt/develop/README.md",
+      "evidence_text": "libxcrypt is currently maintained by Björn Esser and Zack Weinberg.",
+      "maintainers_complete": true,
+      "people": [
+        {"identity": "manual:libxcrypt-maintainer-bjorn-esser", "name": "Björn Esser", "roles": ["upstream_maintainer"]},
+        {"identity": "manual:libxcrypt-maintainer-zack-weinberg", "name": "Zack Weinberg", "roles": ["upstream_maintainer"]}
+      ]
+    },
+    "libverto": {
+      "repository": "https://github.com/latchset/libverto",
+      "files": [{"url": "https://raw.githubusercontent.com/latchset/libverto/main/AUTHORS", "role": "upstream_author"}]
+    }
+  }
+}

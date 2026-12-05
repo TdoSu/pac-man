@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Keep machine-specific inventory and generated reports out of commits."""
+import subprocess
+import sys
+from pathlib import PurePosixPath
+
+
+def main():
+    result = subprocess.run(
+        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
+        check=True, stdout=subprocess.PIPE,
+    )
+    blocked = []
+    for raw in result.stdout.split(b"\0"):
+        if not raw:
+            continue
+        name = raw.decode("utf-8", errors="surrogateescape")
+        path = PurePosixPath(name)
+        if path.parts[0] in {"data", "reports", "cache", "exports", "snapshots", ".cache"}:
+            blocked.append(name)
+            continue
+        if (".sqlite" in path.name or path.name.endswith((".db", ".log"))
+                or path.name.startswith((".env",)) and path.name != ".env.example"
+                or path.name.endswith((".local.json", ".private.json"))
+                or name in {"mapping.json", "usage.json"}):
+            blocked.append(name)
+            continue
+        # Also catch reports exported to arbitrary directories via --output.
+        if path.suffix.lower() == ".html" and name != "arch_power/web/report.html":
+            body = subprocess.run(["git", "show", ":" + name], check=True,
+                                  stdout=subprocess.PIPE).stdout
+            if b'id="report-data"' in body:
+                blocked.append(name)
+    if blocked:
+        print("Commit blocked: generated/private local data must stay outside Git:", file=sys.stderr)
+        for name in blocked:
+            print("  " + name, file=sys.stderr)
+        print("Unstage these files; .gitignore keeps the local copies available.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

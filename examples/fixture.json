@@ -1,0 +1,14 @@
+{
+  "description": "Fictional packages, never claimed as this system's real installation",
+  "packages": [
+    {"name":"workbench","version":"1.0-1","reason":0,"dependencies":["editor","terminal","renderer>=2:2.0-1","missing-api"],"optional_dependencies":["cycle-a: optional integration"]},
+    {"name":"editor","version":"1.0-1","base":"suite","reason":1,"dependencies":["foundation"]},
+    {"name":"terminal","version":"1.0-1","base":"suite","reason":1,"dependencies":["foundation","outside"]},
+    {"name":"foundation","version":"1.0-1","reason":1,"dependencies":[]},
+    {"name":"render-a","version":"9.0-1","reason":1,"provides":["renderer=2:2.1-1"]},
+    {"name":"render-b","version":"10.0-1","reason":1,"provides":["renderer=2:2.2-1"]},
+    {"name":"cycle-a","version":"1.0-1","reason":1,"dependencies":["cycle-b"]},
+    {"name":"cycle-b","version":"1.0-1","reason":1,"dependencies":["cycle-a","foundation"]},
+    {"name":"outside","version":"1.0-1","reason":0,"origin":"unknown","evidence":"Fictional third-party boundary"}
+  ]
+}
